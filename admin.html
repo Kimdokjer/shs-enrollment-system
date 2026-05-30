@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen p-8 hidden" id="bodyElement"> <div class="max-w-6xl mx-auto bg-white shadow-lg rounded-lg overflow-hidden p-6">
+        <div class="flex justify-between items-center border-b pb-4 mb-6">
+            <h1 class="text-3xl font-bold text-gray-800">Admin Dashboard</h1>
+            <div class="space-x-4">
+                <a href="index.html" class="text-blue-600 hover:underline">← Go to Form</a>
+                <button id="logoutBtn" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded text-sm font-bold">Logout</button>
+            </div>
+        </div>
+
+        <div class="flex justify-between items-end mb-6">
+            <div class="flex gap-4 items-end">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">Filter by Date</label>
+                    <input type="date" id="dateFilter" class="mt-1 border p-2 rounded">
+                </div>
+                <button id="filterBtn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded">Filter</button>
+                <button id="clearBtn" class="text-gray-500 hover:underline px-2 py-2">Clear</button>
+            </div>
+            <button id="exportBtn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded transition duration-200">
+                Download CSV
+            </button>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+                <thead>
+                    <tr class="bg-gray-200">
+                        <th class="p-3 border">Date</th>
+                        <th class="p-3 border">Strand / Section</th>
+                        <th class="p-3 border">Male</th>
+                        <th class="p-3 border">Female</th>
+                        <th class="p-3 border">Total</th>
+                        <th class="p-3 border">Encoder</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody">
+                    </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script type="module">
+        import { db, auth } from './firebase-config.js';
+        import { onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { collection, getDocs, query, where, orderBy } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        let currentData = []; // Store fetched data for exporting
+
+        // 1. Security Check
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                document.getElementById('bodyElement').classList.remove('hidden');
+                loadData(); // Load all data initially
+            } else {
+                window.location.href = "login.html"; // Kick out
+            }
+        });
+
+        // 2. Logout function
+        document.getElementById('logoutBtn').addEventListener('click', () => {
+            signOut(auth).then(() => { window.location.href = "login.html"; });
+        });
+
+        // 3. Load Data from Firestore
+        async function loadData(filterDate = null) {
+            const tbody = document.getElementById('tableBody');
+            tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center">Loading...</td></tr>';
+            
+            let q;
+            if (filterDate) {
+                q = query(collection(db, "enrollments"), where("enrollment_date", "==", filterDate));
+            } else {
+                // To use orderBy, you might need to create a composite index in Firestore if you sort by string
+                q = query(collection(db, "enrollments")); 
+            }
+
+            const querySnapshot = await getDocs(q);
+            currentData = [];
+            tbody.innerHTML = '';
+
+            if (querySnapshot.empty) {
+                tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-gray-500">No records found.</td></tr>';
+                return;
+            }
+
+            querySnapshot.forEach((doc) => {
+                const row = doc.data();
+                currentData.push(row);
+                tbody.innerHTML += `
+                    <tr class="hover:bg-gray-50">
+                        <td class="p-3 border">${row.enrollment_date}</td>
+                        <td class="p-3 border">${row.strand_section}</td>
+                        <td class="p-3 border">${row.male_count}</td>
+                        <td class="p-3 border">${row.female_count}</td>
+                        <td class="p-3 border font-bold">${row.total_count}</td>
+                        <td class="p-3 border">${row.encoder_name}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        // 4. Filtering Logic
+        document.getElementById('filterBtn').addEventListener('click', () => {
+            const date = document.getElementById('dateFilter').value;
+            if(date) loadData(date);
+        });
+
+        document.getElementById('clearBtn').addEventListener('click', () => {
+            document.getElementById('dateFilter').value = '';
+            loadData();
+        });
+
+        // 5. Export to CSV Logic
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            if (currentData.length === 0) {
+                alert("No data to export!");
+                return;
+            }
+
+            let csvContent = "data:text/csv;charset=utf-8,";
+            csvContent += "Date,Strand/Section,Male,Female,Total,Encoder\n"; // Headers
+
+            currentData.forEach(row => {
+                const rowData = [row.enrollment_date, `"${row.strand_section}"`, row.male_count, row.female_count, row.total_count, `"${row.encoder_name}"`];
+                csvContent += rowData.join(",") + "\n";
+            });
+
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `enrollment_data_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+    </script>
+</body>
+</html>
